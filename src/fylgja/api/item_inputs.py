@@ -13,6 +13,9 @@ from what the page shows. Pure: no FastAPI, no I/O and no clock (``now.generated
 * A span of a window that is no longer open makes a closed place of ``folder:<span.project_path>``,
   else ``app:<span.app_bundle_id>`` (else the app name). A span of an open window joins that
   place. An app item without an open window takes its name from its spans.
+* An app item gathers windows that share nothing but the app, so one with an open window takes
+  its tickets from its open windows only, the ones its Go target picks from
+  (``docs/decisions/0066``).
 
 An item is listed when it has an open place or focus in the last ``days``. Worktrees are separate
 keys and never merged. The role of a place comes from its kind (a session is an ``agent``) or from
@@ -370,12 +373,15 @@ class _Builder:
                 last = _newest(last, place.last_focus_at)
             project = projects.get(acc.path) if acc.path is not None else None
             name = acc.name or key[len(APP_PREFIX) :]
+            named = ordered
+            if acc.kind == "app" and any(d.open for d in ordered):
+                named = [d for d in ordered if d.open]
             tickets = ticket_keys(
                 [
                     name,
                     *([project.branch] if project and project.branch else []),
-                    *(d.branch for d in ordered if d.branch),
-                    *(d.title for d in ordered if d.title),
+                    *(d.branch for d in named if d.branch),
+                    *(d.title for d in named if d.title),
                 ],
                 self.config.ticket_prefixes,
             )

@@ -316,6 +316,22 @@ def test_tickets_come_from_the_branch_titles_and_folder_name() -> None:
     assert items["folder:/work/cbslink/CBS-512"].tickets == ("CBS-512", "CBS-2564", "CBS-77")
 
 
+def test_an_app_item_with_an_open_window_ignores_tickets_of_closed_windows() -> None:
+    ide = window("w1", app="IntelliJ IDEA", title="other main – notes.md")
+    spans = [span("gone", start=20, end=10, bundle="com.example.ide", title="Push to CBS-2657")]
+    picture = now(workspaces=[workspace("17", windows=[ide])])
+    (item,) = build_items(picture, {}, spans, CONFIG)
+    assert item.key == "app:com.example.ide"
+    assert item.tickets == ()
+    assert item.go == GoTarget(kind="window", ref="w1")
+
+
+def test_an_app_item_without_an_open_window_keeps_tickets_of_closed_windows() -> None:
+    spans = [span("gone", start=20, end=10, bundle="com.example.ide", title="Push to CBS-2657")]
+    (item,) = build_items(now(), {}, spans, CONFIG)
+    assert item.tickets == ("CBS-2657",)
+
+
 def test_no_prefixes_means_no_tickets() -> None:
     picture, folders = alpha_picture()
     off = ItemsConfig(ticket_prefixes=[], default_ranker="workspace", work_session_break_minutes=30)

@@ -101,7 +101,8 @@ all three, `shown` the number after all three (the length of `items`). The day g
   `folder:<git root>` or `app:<bundle id>`; `kind` is `folder` or `app`.
 - `name` is `<parent>/<folder>` for a folder and the app name for an app. `path` (folders only) and `group` (the
   draupnir group, shown only) are optional.
-- `tickets` are the ticket keys of `[items] ticket_prefixes` found in the name, the branches and the titles.
+- `tickets` are the ticket keys of `[items] ticket_prefixes` found in the name, the branches and the titles. An app
+  item with an open window reads only the titles of its open windows (decision 0066).
 - `score`, `explanation` and `parts[]` (`ScorePart`: `name`, `value`) come from the ranker. A part with value 0 is a label.
 - `places[]` (`ItemPlace`): `kind` (`session` or `window`), `ref` (the session key or the window id), `role` (`agent`,
   `ide`, `terminal` or `app`), `label`, optional `title` and `workspace`, `open`, `waiting` and optional
