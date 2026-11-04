@@ -968,6 +968,24 @@ def test_a_project_opened_after_the_last_save_is_found_next_to_its_siblings() ->
     assert parse.resolve_jetbrains_project(bare, listed, "/h", is_dir=dirs.__contains__) is None
 
 
+def test_a_repository_with_no_listed_clone_is_found_next_to_the_listed_repositories() -> None:
+    listed = [
+        parse.JetBrainsProject("/w/org/cbslink/main", ("cbslink main",)),
+        parse.JetBrainsProject("/w/other/tool/main", ("tool main",)),
+        parse.JetBrainsProject("/w/single", ("single",)),
+    ]
+    dirs = {"/w/org/ifscloud/main", "/w/org/twice/main", "/w/other/twice/main"}
+    found = parse.resolve_jetbrains_project(
+        {"project": "ifscloud main"}, listed, "/h", is_dir=dirs.__contains__
+    )
+    assert found == ("/w/org/ifscloud/main", "medium", "recentProjects.xml:sibling")
+    for name in ("twice main", "ifscloud feature", ".. main", "a/b main"):
+        fields = {"project": name}
+        assert (
+            parse.resolve_jetbrains_project(fields, listed, "/h", is_dir=dirs.__contains__) is None
+        )
+
+
 def test_a_bare_directory_title_is_found_in_the_one_folder_that_holds_it() -> None:
     listed = [
         parse.JetBrainsProject("/w/norn/main", ("norn main",)),

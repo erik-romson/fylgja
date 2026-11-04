@@ -478,8 +478,11 @@ def resolve_jetbrains_project(
       ``medium``;
     * with no match, a ``<parent> <directory>`` name whose directory ``is_dir`` finds next to a
       listed project in a folder called ``<parent>`` is ``medium`` (``…:sibling``): the IDE
-      opened it after it last saved ``recentProjects.xml``. A bare ``<directory>`` name is found
-      the same way when exactly one parent folder of a listed project holds it.
+      opened it after it last saved ``recentProjects.xml``. Failing that, ``<parent>/<directory>``
+      is looked for in the folders that hold a listed project's parent folder, so a repository
+      none of whose clones is listed is found next to the listed repositories. A bare
+      ``<directory>`` name is found the same way when exactly one parent folder of a listed project
+      holds it.
     """
     explicit = fields.get("path")
     if explicit:
@@ -510,7 +513,9 @@ def _sibling_project(
 ) -> tuple[str, str, str] | None:
     """The one existing ``<folder>/<directory>`` for a ``<parent> <directory>`` name, where
     ``<folder>`` is the parent folder of a listed project and is called ``<parent>``; failing that,
-    the one existing ``<folder>/<name>`` for a bare directory name, in any such parent folder."""
+    the one existing ``<above>/<parent>/<directory>``, where ``<above>`` holds the parent folder of
+    a listed project (a repository no listed project is in yet); failing that, the one existing
+    ``<folder>/<name>`` for a bare directory name, in any such parent folder."""
     if is_dir is None:
         return None
     folders = sorted({str(PurePosixPath(p.path).parent) for p in projects})
@@ -520,6 +525,11 @@ def _sibling_project(
         found = _one_dir(named, directory, is_dir)
         if found is not None:
             return found
+        if "/" not in parent and parent not in (".", ".."):
+            above = sorted({str(PurePosixPath(f).parent) for f in folders} - {"/"})
+            found = _one_dir([f"{f}/{parent}" for f in above], directory, is_dir)
+            if found is not None:
+                return found
     if "/" in name or name in (".", ".."):
         return None
     return _one_dir(folders, name, is_dir)

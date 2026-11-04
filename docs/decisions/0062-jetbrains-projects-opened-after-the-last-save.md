@@ -22,6 +22,9 @@ not compare either.
 - **appcontext.** A title project name that no entry has, of the form `<parent> <directory>`, resolves to
   `<folder>/<directory>` when exactly one parent folder of a listed project is called `<parent>` and holds that
   directory (an `is_dir` check through the filesystem seam). Confidence `medium`, via `recentProjects.xml:sibling`.
+- **A repository with no listed clone.** When no such folder holds it, the name resolves to
+  `<above>/<parent>/<directory>` when exactly one folder `<above>` that holds the parent folder of a listed project
+  has it (`org/new-repo/main` next to a listed `org/cbslink/main`). Same confidence and via.
 - **A bare `<directory>` title** of a project no entry has resolves to `<folder>/<directory>` when exactly one parent
   folder of a listed project holds that directory, whatever the folder is called (`norn/refactor-…` next to a listed
   `norn/main`). Same confidence and via. A name found in several folders stays unresolved.
@@ -36,7 +39,7 @@ not compare either.
 
 ## Consequences
 
-- The check costs one `is_dir` per parent folder of a listed project, per unmatched IDE title change or focus;
-  nothing is read.
+- The check costs one `is_dir` per parent folder of a listed project, and one per folder above those, per unmatched
+  IDE title change or focus; nothing is read.
 - A session placed by the single-window rule gets a working Go, but the window's focus still goes to the item the
   window belongs to, not to the session's folder.
