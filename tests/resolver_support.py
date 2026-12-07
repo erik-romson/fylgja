@@ -12,6 +12,7 @@ T0 = datetime(2026, 10, 5, 12, 0, tzinfo=UTC)
 CMUX = "com.cmuxterm.app"
 PYCHARM = "com.jetbrains.pycharm"
 INTELLIJ = "com.jetbrains.intellij"
+ANDROID_STUDIO = "com.google.android.studio"
 ITERM = "com.googlecode.iterm2"
 SAFARI = "com.apple.Safari"
 

@@ -183,8 +183,10 @@ def cmux_store(home: Path) -> Path:
     return home / ".cmuxterm" / "claude-hook-sessions.json"
 
 
-def jetbrains_root(home: Path) -> Path:
-    return home / "Library" / "Application Support" / "JetBrains"
+def jetbrains_root(home: Path, prefixes: Sequence[str]) -> Path:
+    """The folder that holds the product directories of ``prefixes``."""
+    vendor = "Google" if parse.ANDROID_STUDIO_PREFIX in prefixes else "JetBrains"
+    return home / "Library" / "Application Support" / vendor
 
 
 def obsidian_config(home: Path) -> Path:
@@ -201,7 +203,7 @@ def jetbrains_recent_projects(fs: FileSystem, home: Path, prefixes: Sequence[str
     Newest is the most recently modified file, with the name as the tie-break (``…2026.1`` before
     ``…2025.2``). ``None`` when the IDE has no product directory with the file.
     """
-    root = jetbrains_root(home)
+    root = jetbrains_root(home, prefixes)
     check_readable(root, home)
     try:
         names = fs.listdir(root)

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from resolver_support import CMUX, INTELLIJ, ITERM, PYCHARM, SAFARI, window
+from resolver_support import ANDROID_STUDIO, CMUX, INTELLIJ, ITERM, PYCHARM, SAFARI, window
 
 from fylgja.core import hosts
 from fylgja.core.hosts import (
@@ -56,6 +56,7 @@ def _session(
         (CMUX, "cmux"),
         (PYCHARM, "jetbrains"),
         (INTELLIJ, "jetbrains"),
+        (ANDROID_STUDIO, "jetbrains"),
         (ITERM, "iterm2"),
         (SAFARI, "other"),
         ("", "other"),
@@ -652,6 +653,32 @@ def test_load_jetbrains_reads_the_newest_directory_and_each_project_name() -> No
         JetBrainsProject(f"{HOME}/a/main", "", "ide-name"),
         JetBrainsProject(f"{HOME}/b", "", ""),
     )
+
+
+def test_android_studio_sessions_join_the_window_of_their_clone() -> None:
+    google = f"{HOME}/Library/Application Support/Google"
+    xml = _recent(
+        ("$USER_HOME$/app/feature-a", True, "App"), ("$USER_HOME$/app/feature-b", True, "")
+    )
+    fs = FakeFS(
+        {
+            f"{google}/AndroidStudio2025.3.4/options/recentProjects.xml": _recent(),
+            f"{google}/AndroidStudio2026.2.2/options/recentProjects.xml": xml,
+            f"{google}/Chrome/options/recentProjects.xml": xml,
+        }
+    )
+    loaded = hosts.load_jetbrains(fs, HOME)
+    assert set(loaded) == {"androidstudio"}
+    windows = [
+        window("1", "19", ANDROID_STUDIO, 10, title="gradle.properties – gradle.properties"),
+        window("2", "19", ANDROID_STUDIO, 10, title="App [~/app/feature-a]"),
+        window("3", "19", ANDROID_STUDIO, 10, title="App [~/app/feature-b] – README.md"),
+    ]
+    adapter = hosts.adapter_for(
+        ANDROID_STUDIO, hosts.default_adapters(hosts.HostData(home=HOME, jetbrains=loaded))
+    )
+    join = adapter.join(_session(cwd=f"{HOME}/app/feature-a"), windows)
+    assert (join.host, join.window_id, join.confidence) == ("jetbrains", "2", "high")
 
 
 def test_load_jetbrains_without_the_product_directory_is_empty() -> None:
