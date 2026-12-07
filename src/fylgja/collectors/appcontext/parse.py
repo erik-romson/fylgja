@@ -35,6 +35,7 @@ from urllib.parse import quote, urlsplit
 from pydantic import JsonValue
 
 from fylgja.collectors.appcontext.titles import (
+    BUNDLE_ANDROID_STUDIO,
     BUNDLE_DATAGRIP,
     JETBRAINS_BUNDLES,
     TitleContext,
@@ -43,6 +44,7 @@ from fylgja.collectors.appcontext.titles import (
 from fylgja.models import ContextItemEvent, ContextItemPayload
 
 __all__ = [
+    "ANDROID_STUDIO_PREFIX",
     "BUNDLE_ITERM2",
     "MAX_CONFIG_BYTES",
     "SOURCE",
@@ -350,6 +352,9 @@ def pick_cmux_tab(tabs: Sequence[CmuxTab], title: str | None) -> tuple[CmuxTab, 
 # JetBrains: recentProjects.xml
 # --------------------------------------------------------------------------------------------
 
+ANDROID_STUDIO_PREFIX: Final = "AndroidStudio"
+"""Android Studio's product directories are under ``Google/``, not ``JetBrains/``."""
+
 _JETBRAINS_PRODUCTS: Final[Mapping[str, tuple[str, ...]]] = {
     "com.jetbrains.intellij": ("IntelliJIdea", "Idea"),
     "com.jetbrains.intellij.ce": ("IdeaIC", "IntelliJIdeaCE"),
@@ -365,13 +370,14 @@ _JETBRAINS_PRODUCTS: Final[Mapping[str, tuple[str, ...]]] = {
     "com.jetbrains.dataspell": ("DataSpell",),
     BUNDLE_DATAGRIP: ("DataGrip", "Datagrip"),
     "com.jetbrains.AppCode": ("AppCode",),
+    BUNDLE_ANDROID_STUDIO: (ANDROID_STUDIO_PREFIX,),
 }
 
 
 def jetbrains_product_prefixes(bundle_id: str) -> tuple[str, ...]:
     """Directory-name prefixes of an IDE's product directories under
-    ``~/Library/Application Support/JetBrains/``; empty for an IDE that keeps its files elsewhere
-    (Android Studio) and for a bundle id that is not a JetBrains IDE."""
+    ``~/Library/Application Support/JetBrains/`` (``Google/`` for Android Studio); empty for a
+    bundle id that is not a JetBrains IDE."""
     if bundle_id not in JETBRAINS_BUNDLES and bundle_id != BUNDLE_DATAGRIP:
         return ()
     return _JETBRAINS_PRODUCTS.get(bundle_id, ())

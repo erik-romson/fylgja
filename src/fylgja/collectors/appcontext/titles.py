@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Final, Literal
 
 __all__ = [
+    "BUNDLE_ANDROID_STUDIO",
     "BUNDLE_CHROME",
     "BUNDLE_CMUX",
     "BUNDLE_DATAGRIP",
@@ -56,8 +57,10 @@ BUNDLE_OBSIDIAN: Final = "md.obsidian"
 BUNDLE_OUTLOOK: Final = "com.microsoft.Outlook"
 BUNDLE_SLACK: Final = "com.tinyspeck.slackmacgap"
 BUNDLE_DATAGRIP: Final = "com.jetbrains.datagrip"
+BUNDLE_ANDROID_STUDIO: Final = "com.google.android.studio"
 
-# Observed: intellij, pycharm and datagrip. The rest share the JetBrains platform's title scheme.
+# Observed: intellij, pycharm, datagrip and Android Studio. The rest share the JetBrains
+# platform's title scheme.
 JETBRAINS_BUNDLES: Final = (
     "com.jetbrains.intellij",
     "com.jetbrains.intellij.ce",
@@ -72,7 +75,7 @@ JETBRAINS_BUNDLES: Final = (
     "com.jetbrains.rustrover",
     "com.jetbrains.dataspell",
     "com.jetbrains.AppCode",
-    "com.google.android.studio",
+    BUNDLE_ANDROID_STUDIO,
 )
 
 # Titles longer than this are cut before matching, so a hostile title cannot make a regex slow.

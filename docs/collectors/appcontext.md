@@ -14,7 +14,7 @@ withdrawn when the title stops parsing.
 | Bundle id | Kind | Fields | Unread (A15) |
 |---|---|---|---|
 | `com.cmuxterm.app` | terminal | `workspace` (weak hint, low confidence) | never |
-| JetBrains IDE ids (`com.jetbrains.intellij`, `…pycharm`, `…WebStorm`, …) | ide | `project`, `path`, `file`, `file_path`, `module`, `view` | never |
+| JetBrains IDE ids (`com.jetbrains.intellij`, `…pycharm`, `…WebStorm`, …) and Android Studio (`com.google.android.studio`) | ide | `project`, `path`, `file`, `file_path`, `module`, `view` | never |
 | `com.jetbrains.datagrip` | database | `project`, `path`, `console` | never |
 | `com.google.Chrome` | browser | `page_title`, `profile` | never |
 | `com.microsoft.teams2` | chat | `section`, `context`, `chat_partner` | never (no marker observed) |
@@ -33,7 +33,7 @@ A new focus event on an open window runs that app's second tier once. Nothing ru
 | cmux | `cmux_tab`: `cmux_workspace`, `cmux_surface`, `cwd`, `lifecycle` | `~/.cmuxterm/claude-hook-sessions.json` (`activeSessionsByWorkspace`), read-only. The selection is guessed: `confidence` is `medium` (title names the cwd, or one workspace) or `low` | none |
 | Chrome | `tab`: `url` (scheme, host, path only), `profile` | `osascript`, 3 s timeout | `[actions.applescript] chrome` |
 | Chrome history | `browser_history`: up to `history_limit` recent `visits` | `History` as `file:<path>?mode=ro&immutable=1` | `[collectors.appcontext] chrome_history` |
-| JetBrains, DataGrip | `ide_project`: `path`, `project`, `via` | tier 1 for every IDE window, from a cached `options/recentProjects.xml` (open projects first, then `frameTitle`); the title's `[path]` when present. A focus change re-reads it | none |
+| JetBrains, DataGrip, Android Studio | `ide_project`: `path`, `project`, `via` | tier 1 for every IDE window, from a cached `options/recentProjects.xml` (open projects first, then `frameTitle`); the title's `[path]` when present. A focus change re-reads it | none |
 | Obsidian | `note`: `vault`, `vault_path`, `note`, `link` (`obsidian://open?vault=…&file=…`) | the title, and `~/Library/Application Support/obsidian/obsidian.json` | none |
 | iTerm2 | `terminal_session`: `path`, `job` | `osascript`, 3 s timeout (best effort) | `[actions.applescript] iterm2` |
 
@@ -42,7 +42,9 @@ A new focus event on an open window runs that app's second tier once. Nothing ru
 Every JetBrains window gets its `ide_project` item in tier 1, not only the focused one. The collector keeps the
 `options/recentProjects.xml` of the newest product directory per IDE in memory: it re-stats the file at most every 30 s
 (and on a focus change) and parses it again only when its location or modification time changes. A window is resolved
-again only when its title or the parsed file changes.
+again only when its title or the parsed file changes. The product directories are in
+`~/Library/Application Support/JetBrains/`; Android Studio's (`AndroidStudio<version>`) are in
+`~/Library/Application Support/Google/` (decision 0067).
 
 With **Settings → Appearance & Behavior → Appearance → UI Options → "Always show full path in window header"** turned on,
 the title carries the path (`alpha [~/work/alpha/main]`), which is exact: `confidence` is `high` and `via` is `title`.

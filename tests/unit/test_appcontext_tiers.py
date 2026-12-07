@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from appcontext_support import (
+    ANDROID_STUDIO,
     APPLE_SUPPORT,
     CHROME,
     CHROME_LOCAL_STATE,
@@ -304,6 +305,32 @@ async def test_jetbrains_title_with_a_path_needs_no_xml() -> None:
     assert world.fields("jetbrains")["path"] == f"{HOME}/code/proj"
     assert world.fields("jetbrains")["via"] == "title"
     assert world.fs.reads == []
+
+
+async def test_android_studio_windows_get_their_project_path() -> None:
+    xml = recent_projects([("work/app/main", None, 1), ("work/app/feature-a", None, 2)])
+    world = World()
+    world.fs.add_file(jetbrains_xml_path("AndroidStudio2026.2.2", "Google"), xml, mtime=1.0)
+    world.fs.add_file(
+        jetbrains_xml_path("PyCharm2026.1"), recent_projects([("py/app/main", None, 9)]), mtime=9.0
+    )
+    world.source.windows = [
+        window("1", ANDROID_STUDIO, "App [~/work/app/feature-a] – build.gradle.kts"),
+        window("2", ANDROID_STUDIO, "app main – README.md"),
+        window("3", ANDROID_STUDIO, "gradle.properties – gradle.properties"),
+    ]
+    await world.collector.poll()
+    paths = {
+        e.payload.data["window_id"]: (
+            e.payload.data["fields"]["path"],
+            e.payload.data["confidence"],
+        )
+        for e in world.items("jetbrains")
+    }
+    assert paths == {
+        "1": (f"{HOME}/work/app/feature-a", "high"),
+        "2": (f"{HOME}/work/app/main", "high"),
+    }
 
 
 async def test_jetbrains_two_projects_with_one_name_pick_the_latest_with_medium_confidence() -> (
@@ -945,7 +972,6 @@ def test_jetbrains_parsing_edge_cases() -> None:
     tilde = parse.resolve_jetbrains_project({"path": "~"}, [], "/h")
     assert tilde == ("/h", "high", "title")
     assert parse.jetbrains_product_prefixes("com.example") == ()
-    assert parse.jetbrains_product_prefixes("com.google.android.studio") == ()
 
 
 def test_a_project_opened_after_the_last_save_is_found_next_to_its_siblings() -> None:

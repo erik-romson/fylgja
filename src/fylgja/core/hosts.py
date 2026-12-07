@@ -104,8 +104,14 @@ VIA_PROJECT_PATH: Final = "parent-chain+project-path"
 VIA_TITLE: Final = "parent-chain+title"
 
 JETBRAINS_BUNDLE_PREFIX: Final = "com.jetbrains."
-JETBRAINS_PRODUCT: Final = {"intellij": "intellijidea"}
-"""Bundle-id suffix to product directory stem, where they differ."""
+ANDROID_STUDIO_BUNDLE_ID: Final = "com.google.android.studio"
+"""A JetBrains IDE in all but its bundle id and the folder of its product directories."""
+JETBRAINS_PRODUCT: Final = {
+    "intellij": "intellijidea",
+    ANDROID_STUDIO_BUNDLE_ID: "androidstudio",
+}
+"""Bundle-id suffix (the whole id for Android Studio) to product directory stem, where they
+differ."""
 _TITLE_SPLIT: Final = re.compile(r"\s[–—-]\s")
 _TITLE_PATH: Final = re.compile(r"^(?P<name>.*?) \[(?P<path>[^\]]+)\]$")
 _CMUX_VERSION: Final = re.compile(r"^cmux\s+(\d+(?:\.\d+)*)(?:\s+\(([^)]*)\))?")
@@ -230,11 +236,15 @@ class HostAdapter(Protocol):
         ...
 
 
+def _is_jetbrains(bundle_id: str) -> bool:
+    return bundle_id.startswith(JETBRAINS_BUNDLE_PREFIX) or bundle_id == ANDROID_STUDIO_BUNDLE_ID
+
+
 def host_kind(bundle_id: str) -> str:
     """``cmux``, ``jetbrains``, ``iterm2`` or ``other`` for an app's bundle id."""
     if bundle_id == CMUX_BUNDLE_ID:
         return "cmux"
-    if bundle_id.startswith(JETBRAINS_BUNDLE_PREFIX):
+    if _is_jetbrains(bundle_id):
         return "jetbrains"
     if bundle_id == "com.googlecode.iterm2":
         return "iterm2"
@@ -541,7 +551,7 @@ def newest_product_dirs(names: Sequence[str]) -> dict[str, str]:
 
 
 def jetbrains_stem_for(bundle_id: str) -> str:
-    """The product directory stem of a ``com.jetbrains.*`` bundle id."""
+    """The product directory stem of a JetBrains IDE's bundle id."""
     suffix = bundle_id.removeprefix(JETBRAINS_BUNDLE_PREFIX)
     return JETBRAINS_PRODUCT.get(suffix, suffix)
 
@@ -609,7 +619,7 @@ class JetBrainsHost:
         self._home = home
 
     def handles(self, bundle_id: str) -> bool:
-        return bundle_id.startswith(JETBRAINS_BUNDLE_PREFIX)
+        return _is_jetbrains(bundle_id)
 
     def join(self, session: HostSession, windows: Sequence[WindowRow]) -> Join:
         cwd = session.cwd.rstrip("/")
@@ -697,13 +707,24 @@ def load_jetbrains(fs: FileSystem, home: str) -> dict[str, tuple[JetBrainsProjec
 
     Reads ``recentProjects.xml`` of each product and the ``.idea/.name`` of each opened project
     (the IDE's own project name, which the window title shows). Anything unreadable is skipped.
+    Android Studio's product directories are under ``Google/``, next to other Google apps.
     """
-    base = Path(home, "Library", "Application Support", "JetBrains")
+    support = Path(home, "Library", "Application Support")
+    return {
+        **_load_products(fs, home, support / "JetBrains"),
+        **_load_products(fs, home, support / "Google", prefix="AndroidStudio"),
+    }
+
+
+def _load_products(
+    fs: FileSystem, home: str, base: Path, *, prefix: str = ""
+) -> dict[str, tuple[JetBrainsProject, ...]]:
+    """The opened projects per product stem, of the product directories in ``base``."""
     try:
         dirs = [
             name
             for name in fs.listdir(base)
-            if fs.exists(base / name / "options" / "recentProjects.xml")
+            if name.startswith(prefix) and fs.exists(base / name / "options" / "recentProjects.xml")
         ]
     except OSError:
         return {}

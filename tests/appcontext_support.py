@@ -31,6 +31,7 @@ CMUX = "com.cmuxterm.app"
 CHROME = "com.google.Chrome"
 PYCHARM = "com.jetbrains.pycharm"
 INTELLIJ = "com.jetbrains.intellij"
+ANDROID_STUDIO = "com.google.android.studio"
 OBSIDIAN = "md.obsidian"
 ITERM2 = "com.googlecode.iterm2"
 SLACK = "com.tinyspeck.slackmacgap"
@@ -211,8 +212,8 @@ OBSIDIAN_JSON = APPLE_SUPPORT / "obsidian" / "obsidian.json"
 CHROME_LOCAL_STATE = APPLE_SUPPORT / "Google" / "Chrome" / "Local State"
 
 
-def jetbrains_xml_path(product: str) -> Path:
-    return APPLE_SUPPORT / "JetBrains" / product / "options" / "recentProjects.xml"
+def jetbrains_xml_path(product: str, vendor: str = "JetBrains") -> Path:
+    return APPLE_SUPPORT / vendor / product / "options" / "recentProjects.xml"
 
 
 def chrome_history_db(path: Path, rows: list[tuple[str, str, datetime]]) -> None:
