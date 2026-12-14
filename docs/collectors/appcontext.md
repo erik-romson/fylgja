@@ -42,7 +42,7 @@ A new focus event on an open window runs that app's second tier once. Nothing ru
 Every JetBrains window gets its `ide_project` item in tier 1, not only the focused one. The collector keeps the
 `options/recentProjects.xml` of the newest product directory per IDE in memory: it re-stats the file at most every 30 s
 (and on a focus change) and parses it again only when its location or modification time changes. A window is resolved
-again only when its title or the parsed file changes. The product directories are in
+again only when its title, the parsed file or its elimination result changes. The product directories are in
 `~/Library/Application Support/JetBrains/`; Android Studio's (`AndroidStudio<version>`) are in
 `~/Library/Application Support/Google/` (decision 0067).
 
@@ -61,12 +61,19 @@ this order:
 | no entry has it, the name is `<parent> <directory>`, and exactly one listed project's parent folder is called `<parent>` and holds `<directory>` (decision 0062) | medium | `recentProjects.xml:sibling` |
 | no entry has it, the name is `<parent> <directory>`, no listed project's parent folder is called `<parent>`, and exactly one folder holding a listed project's parent folder holds `<parent>/<directory>` (decision 0062) | medium | `recentProjects.xml:sibling` |
 | no entry has it, it is not found as `<parent> <directory>`, and exactly one listed project's parent folder holds a directory of that name (decision 0062) | medium | `recentProjects.xml:sibling` |
+| none of the above, and by elimination one `opened` project and one window are left (decision 0068) | medium | `elimination` |
+
+The elimination compares all windows of one IDE. A project is left when no window resolved to it and no title shows a
+name it has. A window is left when its title names no project and has a file part; dialogs, detached editors, the
+welcome screen and `Settings – <project>` never count. The IDE must have saved `recentProjects.xml` after that window
+opened, or its project may be missing from the file. The link stays while the window shows the same project name and
+the project is open and not named by another window.
 
 The project name in the title matches an entry by any name the IDE shows for it, ignoring case: its `displayName`, its
 `frameTitle`, the project its `frameTitle` names (`alpha main` in `alpha main – notes.md`), its directory name (`main`)
 or its parent and directory joined by a space (`alpha main`, the way the IDE titles a project whose name differs from
 its directory). The IDE writes `recentProjects.xml` rarely, typically when a project closes, so a project opened since
-then has no entry and gets no path until the file is written again, unless the title carries it or the last three rules
+then has no entry and gets no path until the file is written again, unless the title carries it or the `sibling` rules
 find it next to a listed project.
 
 A window remembers its path. A later, weaker reading for the same project name does not replace it; a new project name

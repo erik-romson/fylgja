@@ -681,6 +681,37 @@ def test_android_studio_sessions_join_the_window_of_their_clone() -> None:
     assert (join.host, join.window_id, join.confidence) == ("jetbrains", "2", "high")
 
 
+def test_a_session_joins_the_window_linked_to_its_project_by_elimination() -> None:
+    projects = tuple(JetBrainsProject(f"{HOME}/app/{name}", ide_name="App") for name in "abc")
+    data = hosts.HostData(home=HOME, jetbrains={"androidstudio": projects})
+    windows = [
+        window("1", "5", ANDROID_STUDIO, 10, title="App [~/app/a]"),
+        window("2", "8", ANDROID_STUDIO, 10, title="App [~/app/b] – README.md"),
+        window("3", "19", ANDROID_STUDIO, 10, title="gradle.properties – gradle.properties"),
+    ]
+    session = _session(cwd=f"{HOME}/app/c/shared")
+
+    def join(eliminated: dict[str, str]) -> hosts.Join:
+        adapters = hosts.default_adapters(data, eliminated=eliminated)
+        return hosts.adapter_for(ANDROID_STUDIO, adapters).join(session, windows)
+
+    linked = join({"3": f"{HOME}/app/c"})
+    assert (linked.window_id, linked.workspace, linked.confidence) == ("3", "19", "medium")
+    assert linked.host_ref == f"{HOME}/app/c"
+    assert join({}).window_id is None
+    assert join({"3": f"{HOME}/app/other"}).window_id is None
+
+
+def test_a_title_that_names_the_project_beats_the_elimination() -> None:
+    project = JetBrainsProject(f"{HOME}/app")
+    host = JetBrainsHost({"pycharm": (project,)}, home=HOME, eliminated={"1": project.path})
+    windows = [
+        window("1", "2", PYCHARM, 10, title="odd – x.py"),
+        window("2", "3", PYCHARM, 10, title="app – y.py"),
+    ]
+    assert host.join(_session(cwd=project.path), windows).window_id == "2"
+
+
 def test_load_jetbrains_without_the_product_directory_is_empty() -> None:
     assert hosts.load_jetbrains(FakeFS(), HOME) == {}
 

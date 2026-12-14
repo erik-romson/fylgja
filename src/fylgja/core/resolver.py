@@ -596,11 +596,16 @@ class Resolver:
             if self._window_folders is None
             else self._window_folders.snapshot(snapshot.windows.keys())
         )
+        eliminated = (
+            {}
+            if self._window_folders is None
+            else self._window_folders.eliminated(snapshot.windows.keys())
+        )
         resolution = resolve(
             inputs,
             snapshot.windows.values(),
             snapshot.workspaces.keys(),
-            adapters=default_adapters(data),
+            adapters=default_adapters(data, eliminated=eliminated),
             facts=facts,
             focus_time=focus_time,
             window_projects={window: self._locator.locate(root) for window, root in roots.items()},

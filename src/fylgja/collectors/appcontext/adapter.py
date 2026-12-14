@@ -123,6 +123,11 @@ class StoreWindowSource:
             connection = db.connect_reader(self._database)
             try:
                 rows = queries.load_open_windows(connection)
+                opened = {
+                    row.window_id: queries.window_opened_at(connection, row)
+                    for row in rows
+                    if parse.jetbrains_product_prefixes(row.app_bundle_id or "")
+                }
                 focus = queries.latest_focus(connection)
             finally:
                 connection.close()
@@ -134,6 +139,7 @@ class StoreWindowSource:
                 bundle_id=row.app_bundle_id,
                 title=row.title,
                 workspace=row.workspace,
+                opened_at=opened.get(row.window_id),
             )
             for row in rows
         )

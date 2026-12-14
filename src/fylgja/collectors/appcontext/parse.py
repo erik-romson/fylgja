@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import re
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -53,9 +53,11 @@ __all__ = [
     "Item",
     "JetBrainsProject",
     "Vault",
+    "VIA_ELIMINATION",
     "WindowFacts",
     "chrome_profile_dir",
     "chrome_time_from_unix",
+    "eliminate_jetbrains_projects",
     "gone_record",
     "jetbrains_product_prefixes",
     "obsidian_link",
@@ -97,6 +99,8 @@ class WindowFacts:
     bundle_id: str | None
     title: str | None
     workspace: str | None = None
+    opened_at: datetime | None = None
+    """When the window was first seen; only read for IDE windows."""
 
 
 @dataclass(frozen=True)
@@ -548,6 +552,70 @@ def _one_dir(
     if len(found) != 1:
         return None
     return found[0], "medium", "recentProjects.xml:sibling"
+
+
+VIA_ELIMINATION: Final = "elimination"
+"""``via`` of a project no title names, given to the one window that is left over. The session
+join reads it (:meth:`fylgja.core.window_folders.WindowFolders.eliminated`)."""
+
+_DIALOG_NAMES: Final = frozenset({"settings", "preferences"})
+"""Dialogs titled ``<dialog> – <project>``, which read like a project with an open file."""
+
+
+def eliminate_jetbrains_projects(
+    windows: Mapping[str, Mapping[str, str]],
+    resolved: Mapping[str, str],
+    projects: Sequence[JetBrainsProject],
+    held: Mapping[str, tuple[str, str]],
+    listed: Collection[str],
+) -> dict[str, tuple[str, str]]:
+    """Window id to ``(project name in its title, path)`` for windows linked by elimination.
+
+    ``windows`` holds the title fields of every window of one IDE, ``resolved`` the path of each
+    window whose title names its project, ``held`` the previous answer and ``listed`` the windows
+    that were open when the IDE last saved ``projects``.
+
+    * An ``opened`` project is **free** when no window resolved to it and no title shows one of its
+      names. A name that several projects share takes all of them.
+    * A window is **left over** when it is not resolved and its title has a project and a file part.
+      Dialogs and detached editors have no such title; ``Settings – <project>`` is excluded.
+    * A held link stays while its window shows the same project name and its project is free, so
+      another window that comes or goes does not change it.
+    * Then one free project and one left-over window belong together, when the window is
+      ``listed``: its project is then among the opened ones, and no other is free. A newer window's
+      project may be missing from the file, while a closed one is still ``opened`` there.
+    * Anything else is ambiguous.
+    """
+    shown = {fields["project"].casefold() for fields in windows.values() if _names_only(fields)}
+    taken = {path.rstrip("/") for path in resolved.values()}
+    free = {
+        path
+        for p in projects
+        if p.opened
+        and (path := p.path.rstrip("/")) not in taken
+        and not any(name.casefold() in shown for name in p.names)
+    }
+    links: dict[str, tuple[str, str]] = {}
+    for window_id, (name, path) in held.items():
+        fields = windows.get(window_id, {})
+        if window_id not in resolved and fields.get("project") == name and path in free:
+            links[window_id] = (name, path)
+            free.discard(path)
+    left = [
+        window_id
+        for window_id, fields in windows.items()
+        if window_id not in resolved
+        and window_id not in links
+        and fields.get("project", "").casefold() not in {"", *_DIALOG_NAMES}
+        and ("file" in fields or "console" in fields)
+    ]
+    if len(free) == 1 and len(left) == 1 and left[0] in listed:
+        links[left[0]] = (windows[left[0]]["project"], free.pop())
+    return links
+
+
+def _names_only(fields: Mapping[str, str]) -> bool:
+    return "project" in fields and "path" not in fields
 
 
 # --------------------------------------------------------------------------------------------

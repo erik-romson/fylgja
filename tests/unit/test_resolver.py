@@ -766,6 +766,51 @@ async def test_refresh_labels_a_workspace_by_the_folder_its_window_names(
     assert view.workspaces["1"].inferred_label == "norn"
 
 
+async def test_refresh_passes_the_eliminated_windows_to_the_jetbrains_join(
+    writer: Writer, view: LiveView, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contexts = ContextMemory()
+    contexts.observe(
+        ContextItemEvent(
+            source="appcontext",
+            entity_id="66:jetbrains",
+            observed_at=NOW,
+            payload=ContextItemPayload(
+                context_kind="ide_project",
+                data={
+                    "window_id": "66",
+                    "key": "jetbrains",
+                    "tier": 2,
+                    "fields": {"path": "/code/app", "via": "elimination"},
+                },
+            ),
+        )
+    )
+    seen: list[object] = []
+
+    def adapters(data: HostData, *, eliminated: object = None) -> tuple[hosts.HostAdapter, ...]:
+        seen.append(eliminated)
+        return ()
+
+    monkeypatch.setattr("fylgja.core.resolver.default_adapters", adapters)
+
+    async def load() -> HostData:
+        return HostData(home=HOME)
+
+    locator = ProjectLocator(FakeFS())
+    resolver = Resolver(
+        writer,
+        view,
+        hosts=load,
+        locator=locator,
+        clock=FakeClock(NOW),
+        window_folders=WindowFolders(contexts, locator),
+    )
+    await _seed(writer)
+    await resolver.refresh()
+    assert seen == [{"66": "/code/app"}]
+
+
 async def test_a_second_refresh_changes_nothing(writer: Writer, view: LiveView) -> None:
     resolver = _resolver(writer, view, FakeFS(), FakeClock(NOW))
     resolver.observe(await _seed(writer, ("s1", "/code/app", 100)))

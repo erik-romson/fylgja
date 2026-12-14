@@ -10,7 +10,8 @@ so context follows focus within a second) and works in two tiers:
   titles are already redacted. **JetBrains** windows also get their project path here: from the
   title's ``[path]`` or from a cached ``recentProjects.xml`` (re-stat at most every 30 s, re-parsed
   only when its location or mtime changes), so every IDE window has a path, not only the focused
-  one.
+  one. A window whose title names no project gets the one open project no other window of the IDE
+  has, when it is the only such window (decision 0068).
 * **Tier 2, on a focus change only.** A new focus event on a window that is open costs one run of
   that app's second tier: one file read per source, and one ``osascript`` call per switch that is
   on. Nothing runs between focus changes.
@@ -131,8 +132,12 @@ class AppContextCollector:
         """Per product-prefix tuple, the cached ``recentProjects.xml``."""
         self._ide_paths: dict[str, tuple[str, str, str, str]] = {}
         """Window id to ``(project name, path, confidence, via)`` last resolved for it."""
-        self._ide_seen: dict[str, tuple[str | None, int]] = {}
-        """Window id to the ``(title, generation)`` tier 1 last resolved."""
+        self._ide_seen: dict[str, tuple[str | None, int, str | None]] = {}
+        """Window id to the ``(title, generation, eliminated path)`` tier 1 last resolved."""
+        self._ide_eliminated: dict[str, dict[str, tuple[str, str]]] = {}
+        """Per IDE bundle id, window id to the ``(project name, path)`` found by elimination."""
+        self._ide_compared: dict[str, tuple[dict[str, str | None], int]] = {}
+        """Per IDE bundle id, the ``(titles, generation)`` the elimination last compared."""
         self._failures: dict[str, str] = {}
         """Source name to the code of its last failure; cleared by the next good reading."""
         self._disabled: dict[str, _Disabled] = {}
@@ -192,6 +197,7 @@ class AppContextCollector:
             del self._ide_paths[gone]
         for gone in [wid for wid in self._ide_seen if wid not in present]:
             del self._ide_seen[gone]
+        self._eliminate(windows, now)
         for window in windows:
             context: TitleContext | None = None
             if window.bundle_id and window.title:
@@ -369,15 +375,87 @@ class AppContextCollector:
         self._recent[prefixes] = fresh
         return fresh
 
+    def _eliminate(self, windows: tuple[WindowFacts, ...], now: datetime) -> None:
+        """Link the windows whose title names no project, from all windows of the same IDE. An IDE
+        is compared again only when one of its titles or its ``recentProjects.xml`` changed."""
+        ides: dict[str, list[WindowFacts]] = {}
+        for window in windows:
+            if parse.jetbrains_product_prefixes(window.bundle_id or ""):
+                ides.setdefault(window.bundle_id or "", []).append(window)
+        for closed in [bundle for bundle in self._ide_compared if bundle not in ides]:
+            del self._ide_compared[closed]
+            self._ide_eliminated.pop(closed, None)
+        for bundle, group in ides.items():
+            fields = {window.window_id: self._title_fields(window) for window in group}
+            if not any("project" in f and "path" not in f for f in fields.values()):
+                self._ide_compared.pop(bundle, None)
+                self._ide_eliminated.pop(bundle, None)
+                continue  # every title is exact or names nothing: the file is not needed
+            try:
+                recent = self._recent_projects(
+                    parse.jetbrains_product_prefixes(bundle), now, force=False
+                )
+            except InputError:
+                continue  # reported by _resolve_jetbrains; the links stay as they are
+            compared = ({w.window_id: w.title for w in group}, recent.generation)
+            if self._ide_compared.get(bundle) == compared:
+                continue
+            self._ide_compared[bundle] = compared
+            resolved: dict[str, str] = {}
+            for window in group:
+                found = self._by_title(window, fields[window.window_id], recent.projects)
+                if found is not None:
+                    resolved[window.window_id] = found[0]
+            self._ide_eliminated[bundle] = parse.eliminate_jetbrains_projects(
+                fields,
+                resolved,
+                recent.projects,
+                self._ide_eliminated.get(bundle, {}),
+                listed={
+                    w.window_id
+                    for w in group
+                    if w.opened_at is not None and w.opened_at.timestamp() < recent.mtime
+                },
+            )
+
+    def _by_title(
+        self,
+        window: WindowFacts,
+        fields: dict[str, str],
+        projects: list[parse.JetBrainsProject],
+    ) -> tuple[str, str, str] | None:
+        """``(path, confidence, via)`` of the project the title names. A new reading for the same
+        project name never replaces a remembered one of higher confidence."""
+        resolved = parse.resolve_jetbrains_project(
+            fields,
+            projects,
+            str(self._inputs.home),
+            title=window.title,
+            is_dir=self._inputs.fs.is_dir,
+        )
+        remembered = self._ide_paths.get(window.window_id)
+        if (
+            remembered is not None
+            and remembered[0] == (fields.get("project") or "")
+            and (
+                resolved is None
+                or _CONFIDENCE_RANK.get(resolved[1], 0) < _CONFIDENCE_RANK.get(remembered[2], 0)
+            )
+        ):
+            return remembered[1], remembered[2], remembered[3]
+        return resolved
+
     def _resolve_jetbrains(self, window: WindowFacts, now: datetime, *, force: bool) -> None:
         """Resolve the project path of a JetBrains window and emit the ``jetbrains`` item.
 
-        Tier 1 calls it for every IDE window and skips a window whose ``(title, generation)`` is
-        unchanged; a focus change forces a re-stat of ``recentProjects.xml``. A new reading for
-        the same project never replaces a remembered one of higher confidence."""
+        Tier 1 calls it for every IDE window and skips a window whose title, generation and
+        eliminated path are unchanged; a focus change forces a re-stat of ``recentProjects.xml``.
+        A path found by elimination is not remembered: :meth:`_eliminate` decides how long it
+        holds."""
         fields = self._title_fields(window)
         name = fields.get("project") or ""
-        home = str(self._inputs.home)
+        eliminated = self._ide_eliminated.get(window.bundle_id or "", {}).get(window.window_id)
+        left_over = None if eliminated is None else eliminated[1]
         try:
             projects: list[parse.JetBrainsProject] = []
             generation = 0
@@ -387,29 +465,24 @@ class AppContextCollector:
                 )
                 projects = recent.projects
                 generation = recent.generation
-            seen = (window.title, generation)
+            seen = (window.title, generation, left_over)
             if not force and self._ide_seen.get(window.window_id) == seen:
                 return
             self._ide_seen[window.window_id] = seen
-            resolved = parse.resolve_jetbrains_project(
-                fields, projects, home, title=window.title, is_dir=self._inputs.fs.is_dir
-            )
+            resolved = self._by_title(window, fields, projects)
         except InputError as error:
             self._failed_input(KEY_JETBRAINS, error)
             return
         self._recovered(KEY_JETBRAINS)
-        remembered = self._ide_paths.get(window.window_id)
-        if remembered is not None and remembered[0] == name:
-            if resolved is None or (
-                _CONFIDENCE_RANK.get(resolved[1], 0) < _CONFIDENCE_RANK.get(remembered[2], 0)
-            ):
-                resolved = (remembered[1], remembered[2], remembered[3])
         item: Item | None = None
         if resolved is None:
             self._ide_paths.pop(window.window_id, None)
+            if left_over is not None:
+                resolved = (left_over, "medium", parse.VIA_ELIMINATION)
         else:
+            self._ide_paths[window.window_id] = (name, *resolved)
+        if resolved is not None:
             path, confidence, via = resolved
-            self._ide_paths[window.window_id] = (name, path, confidence, via)
             shown: dict[str, JsonValue] = {"path": path, "via": via}
             if fields.get("project"):
                 shown["project"] = fields["project"]

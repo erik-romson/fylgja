@@ -17,9 +17,11 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, Final
 
+from fylgja.store.db import from_db_time
 from fylgja.store.rows import (
     ActivityIntervalRow,
     ActivityRow,
@@ -98,6 +100,7 @@ __all__ = [
     "load_open_activity",
     "load_open_usage",
     "load_open_windows",
+    "window_opened_at",
     "load_spans",
     "load_spans_before",
     "load_suggestions",
@@ -317,6 +320,22 @@ def close_missing_windows(
 
 def load_open_windows(connection: sqlite3.Connection) -> list[WindowRow]:
     return [WindowRow.from_db(row) for row in connection.execute(SELECT_OPEN_WINDOWS)]
+
+
+SELECT_WINDOW_OPENED: Final = """
+SELECT valid_from FROM windows_snapshot
+WHERE window_id = ? AND source = ? AND app_pid IS ?
+ORDER BY valid_from LIMIT 1
+"""
+
+
+def window_opened_at(connection: sqlite3.Connection, window: WindowRow) -> datetime:
+    """When the window was first seen. Every title or workspace change starts a new interval, and
+    a window id is used again after a restart, so only intervals of the same process count."""
+    row = connection.execute(
+        SELECT_WINDOW_OPENED, (window.window_id, window.source, window.app_pid)
+    ).fetchone()
+    return window.valid_from if row is None else from_db_time(row["valid_from"])
 
 
 # --------------------------------------------------------------------------------------------
