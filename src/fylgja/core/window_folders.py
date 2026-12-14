@@ -32,6 +32,9 @@ collector names."""
 FOLDER_DATA_KEYS: Final = ("path", "cwd")
 """The ``data`` keys that hold the folder, in the order they are read."""
 
+VIA_ELIMINATION: Final = "elimination"
+"""``data.via`` of an ``ide_project`` item whose project no window title names (decision 0068)."""
+
 _CONFIDENCE: Final = {"high": 2, "medium": 1, "low": 0}
 
 
@@ -87,6 +90,17 @@ class WindowFolders:
         """The git root of the window's hinted path; ``None`` outside a repository."""
         entries = self._contexts.by_window((window_id,)).get(window_id, ())
         return self._root(entries)
+
+    def eliminated(self, window_ids: Iterable[str]) -> dict[str, str]:
+        """The IDE project path of every listed window that was linked by elimination."""
+        return {
+            window_id: path
+            for window_id, entries in self._contexts.by_window(window_ids).items()
+            for entry in entries
+            if entry.kind == "ide_project"
+            and entry.data.get("via") == VIA_ELIMINATION
+            and (path := _path_of(entry)) is not None
+        }
 
     def snapshot(self, window_ids: Iterable[str]) -> dict[str, str]:
         """The git root of every listed window that has one."""

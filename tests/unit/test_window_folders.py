@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import JsonValue
 
+from fylgja.collectors.appcontext import parse
 from fylgja.core.context_items import ContextEntry, ContextMemory
 from fylgja.core.project_roots import ProjectLocator
 from fylgja.core.window_folders import FOLDER_CONTEXT_KINDS, WindowFolders, folder_hint
@@ -236,3 +237,19 @@ def test_a_lookup_only_checks_that_paths_exist_and_reads_no_file() -> None:
     assert folders.folder_of("1") == "/work/alpha/main"
     assert folders.folder_of("1") == "/work/alpha/main"  # the locator remembers it
     assert fs.reads == []
+
+
+# --- linked by elimination -------------------------------------------------------------------
+
+
+def test_eliminated_lists_only_the_ide_projects_found_by_elimination() -> None:
+    contexts, folders, _ = world()
+    via = parse.VIA_ELIMINATION  # what the collector writes
+    for record in (
+        item("1", "jetbrains", "ide_project", {"path": "/code/a", "via": via}),
+        item("2", "jetbrains", "ide_project", {"path": "/code/b", "via": "recentProjects.xml"}),
+        item("3", "tab", "cmux_tab", {"cwd": "/code/c", "via": via}),
+        item("4", "jetbrains", "ide_project", {"path": "/code/d", "via": via}),
+    ):
+        contexts.observe(record)
+    assert folders.eliminated(("1", "2", "3")) == {"1": "/code/a"}

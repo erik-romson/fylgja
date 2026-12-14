@@ -13,7 +13,8 @@ why (``unresolved``).
   workspace here and a "tab" by cmux's AppleScript dictionary; the AeroSpace workspace is a
   different thing and is always called that.
 * :class:`JetBrainsHost`: the opened project whose path contains the cwd (longest path wins), then
-  the window whose title names it.
+  the window whose title names it, else the window the appcontext collector linked to it by
+  elimination (decision 0068).
 * :class:`Iterm2Host`: best effort, by window title.
 * :class:`GenericHost`: any other app, at window level.
 
@@ -614,9 +615,17 @@ class JetBrainsHost:
 
     kind = "jetbrains"
 
-    def __init__(self, projects: Mapping[str, Sequence[JetBrainsProject]], *, home: str) -> None:
+    def __init__(
+        self,
+        projects: Mapping[str, Sequence[JetBrainsProject]],
+        *,
+        home: str,
+        eliminated: Mapping[str, str] | None = None,
+    ) -> None:
         self._projects = projects
         self._home = home
+        self._eliminated = eliminated or {}
+        """Window id to the project path it was linked to by elimination."""
 
     def handles(self, bundle_id: str) -> bool:
         return _is_jetbrains(bundle_id)
@@ -633,7 +642,11 @@ class JetBrainsHost:
         extra: dict[str, Any] = {"host_ref": project.path, "host_project": project.path}
         matches = [(w, window_match(w.title or "", project, self._home)) for w in windows]
         by_path = [w for w, how in matches if how == "path"]
-        candidates = by_path or [w for w, how in matches if how == "name"]
+        candidates = (
+            by_path
+            or [w for w, how in matches if how == "name"]
+            or [w for w in windows if self._eliminated.get(w.window_id) == project.path]
+        )
         if len(candidates) == 1:
             window = candidates[0]
             return Join(
@@ -817,9 +830,17 @@ def host_loader(
     return load
 
 
-def default_adapters(data: HostData) -> tuple[HostAdapter, ...]:
-    """The adapters in match order; :class:`GenericHost` is the fallback of :func:`adapter_for`."""
-    return (CmuxHost(data.cmux), JetBrainsHost(data.jetbrains, home=data.home), Iterm2Host())
+def default_adapters(
+    data: HostData, *, eliminated: Mapping[str, str] | None = None
+) -> tuple[HostAdapter, ...]:
+    """The adapters in match order; :class:`GenericHost` is the fallback of :func:`adapter_for`.
+
+    ``eliminated`` maps a window id to the IDE project it was linked to by elimination."""
+    return (
+        CmuxHost(data.cmux),
+        JetBrainsHost(data.jetbrains, home=data.home, eliminated=eliminated),
+        Iterm2Host(),
+    )
 
 
 def adapter_for(bundle_id: str, adapters: Sequence[HostAdapter]) -> HostAdapter:

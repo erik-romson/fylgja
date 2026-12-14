@@ -50,6 +50,7 @@ from fylgja.collectors.appcontext.adapter import (
 )
 from fylgja.collectors.appcontext.titles import parse_title
 from fylgja.models import ContextItemEvent, HealthState
+from fylgja.store import db, queries
 
 # --- tier 1 ---------------------------------------------------------------------------------------
 
@@ -331,6 +332,166 @@ async def test_android_studio_windows_get_their_project_path() -> None:
         "1": (f"{HOME}/work/app/feature-a", "high"),
         "2": (f"{HOME}/work/app/main", "high"),
     }
+
+
+ODD_TITLE = "gradle.properties – gradle.properties"
+STUDIO_XML = jetbrains_xml_path("AndroidStudio2026.2.2", "Google")
+SAVED = T0.timestamp() + 60
+"""When the IDE saved the file: after the windows of :func:`_titles` opened."""
+
+
+def _studio(*projects: str, titles: dict[str, str]) -> World:
+    """Android Studio with the opened ``projects`` (under ``work/app``) and its windows."""
+    world = World()
+    world.fs.add_file(
+        STUDIO_XML, recent_projects([(f"work/app/{p}", None, 1) for p in projects]), mtime=SAVED
+    )
+    _titles(world, titles)
+    return world
+
+
+def _titles(world: World, titles: dict[str, str], opened_at: datetime | None = T0) -> None:
+    world.source.windows = [
+        parse.WindowFacts(wid, ANDROID_STUDIO, title, "1", opened_at)
+        for wid, title in titles.items()
+    ]
+
+
+def _exact(name: str) -> str:
+    return f"App [~/work/app/{name}] – README.md"
+
+
+def _current(world: World) -> dict[str, str]:
+    """Window id to the directory of its current ``ide_project`` item."""
+    paths: dict[str, str] = {}
+    for event in world.events:
+        data = event.payload.data
+        if data.get("key") != "jetbrains":
+            continue
+        if data.get("gone"):
+            paths.pop(str(data["window_id"]), None)
+        else:
+            fields = data["fields"]
+            assert isinstance(fields, dict)
+            paths[str(data["window_id"])] = PurePosixPath(str(fields["path"])).name
+    return paths
+
+
+async def test_the_last_ide_window_gets_the_last_open_project() -> None:
+    world = _studio("a", "b", "c", titles={"1": _exact("a"), "2": _exact("b"), "3": ODD_TITLE})
+    await world.collector.poll()
+    assert _current(world) == {"1": "a", "2": "b", "3": "c"}
+    [item] = [e for e in world.items("jetbrains") if e.payload.data["window_id"] == "3"]
+    assert item.payload.data["confidence"] == "medium"
+    assert item.payload.data["fields"] == {
+        "path": f"{HOME}/work/app/c",
+        "via": "elimination",
+        "project": "gradle.properties",
+    }
+
+
+@pytest.mark.parametrize(
+    "titles",
+    [
+        pytest.param({"1": _exact("a"), "3": ODD_TITLE}, id="two free projects"),
+        pytest.param(
+            {"1": _exact("a"), "2": _exact("b"), "3": ODD_TITLE, "4": "odd – x.md"},
+            id="two windows left over",
+        ),
+        pytest.param({"1": _exact("a"), "2": "b – x.md", "4": "c", "3": ODD_TITLE}, id="none free"),
+        pytest.param({"1": _exact("a"), "2": _exact("b"), "3": "Conflicts"}, id="dialog"),
+        pytest.param({"1": _exact("a"), "2": _exact("b"), "3": "Settings – App"}, id="settings"),
+        pytest.param({"1": _exact("a"), "2": _exact("b"), "3": ""}, id="no title"),
+        pytest.param(
+            {"1": _exact("a"), "2": _exact("b"), "3": "Welcome to Android Studio"}, id="welcome"
+        ),
+    ],
+)
+async def test_an_ambiguous_ide_window_or_a_dialog_gets_no_project(titles: dict[str, str]) -> None:
+    world = _studio("a", "b", "c", titles=titles)
+    await world.collector.poll()
+    assert "3" not in _current(world)
+
+
+@pytest.mark.parametrize("opened_at", [T0 + timedelta(seconds=61), None])
+async def test_a_window_newer_than_the_saved_list_gets_no_project(
+    opened_at: datetime | None,
+) -> None:
+    # The file still lists the closed project "c" as opened, and not the new window's project.
+    titles = {"1": _exact("a"), "3": ODD_TITLE}
+    world = _studio("a", "c", titles={})
+    _titles(world, titles, opened_at)
+    await world.collector.poll()
+    assert _current(world) == {"1": "a"}
+
+
+async def test_a_shared_project_name_takes_every_project_that_has_it() -> None:
+    world = World()
+    xml = recent_projects([("x/main", None, 1), ("y/main", None, 2)])
+    world.fs.add_file(STUDIO_XML, xml, mtime=SAVED)
+    _titles(world, {"1": "main – a.md", "2": ODD_TITLE})
+    await world.collector.poll()
+    assert set(_current(world)) == {"1"}
+
+
+async def test_an_eliminated_project_does_not_flap_when_other_windows_come_and_go() -> None:
+    titles = {"1": _exact("a"), "2": _exact("b"), "3": ODD_TITLE}
+    world = _studio("a", "b", "c", titles=titles)
+    await world.collector.poll()
+    emitted = len(world.items("jetbrains"))
+    for change in ({"4": "Conflicts"}, {"4": "Settings – App"}, {"4": "odd – x.md"}, {"2": ""}):
+        _titles(world, titles | change)
+        await world.collector.poll()
+        assert _current(world)["3"] == "c"
+        assert "4" not in _current(world)
+    _titles(world, titles | {"3": "gradle.properties"})  # its last file was closed
+    await world.collector.poll()
+    assert _current(world)["3"] == "c"
+    assert not [e for e in world.gone("jetbrains") if e.payload.data["window_id"] == "3"]
+    assert len([e for e in world.items("jetbrains") if e.payload.data["window_id"] == "3"]) == 1
+    assert emitted == 3
+
+
+async def test_an_eliminated_project_is_withdrawn_when_another_window_names_it() -> None:
+    titles = {"1": _exact("a"), "3": ODD_TITLE}
+    world = _studio("a", "c", titles=titles)
+    await world.collector.poll()
+    assert _current(world)["3"] == "c"
+    _titles(world, titles | {"4": _exact("c")})
+    await world.collector.poll()
+    assert _current(world) == {"1": "a", "4": "c"}
+
+
+async def test_an_eliminated_project_is_withdrawn_when_it_is_no_longer_open() -> None:
+    world = _studio("a", "c", titles={"1": _exact("a"), "3": ODD_TITLE})
+    await world.collector.poll()
+    assert _current(world)["3"] == "c"
+    xml = recent_projects([("work/app/a", None, 1), ("work/app/c", None, 1, False)])
+    world.fs.replace_file(STUDIO_XML, xml, mtime=SAVED + 1)
+    await world.clock.advance(31)
+    await world.collector.poll()
+    assert _current(world) == {"1": "a"}
+
+
+async def test_an_eliminated_project_survives_an_unreadable_file_and_a_focus_change() -> None:
+    world = _studio("a", "c", titles={"1": _exact("a"), "3": ODD_TITLE})
+    world.source.focus_on("3")
+    await world.collector.poll()
+    world.fs.replace_file(STUDIO_XML, "<oops", mtime=SAVED + 1)
+    await world.clock.advance(31)
+    await world.collector.poll()
+    assert _current(world) == {"1": "a", "3": "c"}
+
+
+async def test_windows_of_another_ide_do_not_count_in_the_elimination() -> None:
+    world = _studio("a", "c", titles={"1": _exact("a"), "3": ODD_TITLE})
+    world.source.windows.append(window("9", PYCHARM, "odd – x.py"))
+    await world.collector.poll()
+    assert _current(world) == {"1": "a", "3": "c"}
+    world.source.windows = []
+    await world.collector.poll()
+    assert not world.collector._ide_eliminated
+    assert not world.collector._ide_compared
 
 
 async def test_jetbrains_two_projects_with_one_name_pick_the_latest_with_medium_confidence() -> (
@@ -798,6 +959,27 @@ def test_the_store_source_reads_windows_and_focus(tmp_path: Path) -> None:
     ]
     assert snapshot.focus is not None
     assert snapshot.focus.window_id == "2"
+
+
+def test_an_ide_window_opened_when_its_process_first_showed_it(tmp_path: Path) -> None:
+    database = tmp_path / "store" / "fylgja.db"
+    database.parent.mkdir(parents=True)
+    connection = db.open_store(database)
+    try:
+        connection.execute("BEGIN")
+        for day, pid, title in ((1, 10, "before a restart"), (2, 20, "app"), (3, 20, "app – x")):
+            queries.put_window(
+                connection,
+                source="aerospace",
+                window_id="1",
+                values={"app_bundle_id": PYCHARM, "app_pid": pid, "title": title},
+                at=f"2026-01-0{day}T00:00:00.000000Z",
+            )
+        connection.execute("COMMIT")
+    finally:
+        connection.close()
+    [found] = StoreWindowSource(database).read().windows
+    assert (found.title, found.opened_at) == ("app – x", datetime(2026, 1, 2, tzinfo=UTC))
 
 
 def test_the_store_source_without_a_store_has_nothing(tmp_path: Path) -> None:
